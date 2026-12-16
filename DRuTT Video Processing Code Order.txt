@@ -1,2 +1,0 @@
-1. Master.m
-2. DRuTT Stress Stain AR Graphing.R

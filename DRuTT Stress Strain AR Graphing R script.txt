@@ -1,0 +1,184 @@
+### Load the necessary libraries
+library(ggplot2)
+library(dplyr)
+
+### Pixel calibration
+pixel_size <- 0.612  # um per pixel
+
+### Read the .csv file
+df_in <- read.csv("C:/Users/4bzah/Downloads/Quant results no image/Quant 006 double/Valid/Results_Master_006.csv")
+
+### Prepare the full dataset
+df_in$Sample <- as.factor(df_in$Sample)
+df_in$Phi <- df_in$Phi * (180/pi) # Convert Phi from radians to degrees
+
+### Calculate adjusted AR for Sensor and Actuator rings
+# Top/Actuator = outer ring
+# Bottom/Sensor = inner ring
+initial_values_AR <- df_in %>%
+  group_by(Sample, Component) %>%
+  summarise(initial_AR = first(AR), .groups = "drop")
+
+# Join the initial AR back to every row
+df_in <- df_in %>%
+  left_join(initial_values_AR, by = c("Sample", "Component"))
+
+# Adjust AR so that the initial value is 1
+df_in <- df_in %>%
+  mutate(adjAR = AR - initial_AR + 1)
+
+# Create Sensor dataframe
+df <- subset(df_in, Component == "Sensor")
+df_a <- subset(df_in, Component == "Actuator")
+
+### Separate Sensor and Actuator data
+# Top/Actuator = outer ring
+df_a <- subset(df_in, Component == "Actuator")
+# Bottom/Sensor = inner ring
+df <- subset(df_in, Component == "Sensor")
+
+### Actuator opening
+# Find the initial actuator semi-major axis for each sample
+initial_values_axis <- df_a %>%
+  group_by(Sample) %>%
+  summarise(initial_SemiMajorAxis = first(SemiMajorAxis), .groups = "drop")
+
+# Join initial actuator value to actuator data
+df_a <- df_a %>%
+  left_join(initial_values_axis, by = "Sample")
+
+# Calculate increase in actuator semi-major axis
+df_a <- df_a %>%
+  mutate(increaseAxis = SemiMajorAxis - initial_SemiMajorAxis)
+
+# Convert actuator diameter increase to micrometers
+df$ActuatorOpening <- 2 * df_a$increaseAxis * pixel_size
+
+# Store actuator diameter increase in pixels
+df$increaseAxisActuator <- df_a$increaseAxis
+
+### Sensor Aspect Ratio
+# Find initial sensor aspect ratio for each sample
+initial_values_AR_sensor <- df %>%
+  group_by(Sample) %>%
+  summarise(initial_AR_sensor = first(AR), .groups = "drop")
+
+# Join initial sensor AR to sensor data
+df <- df %>%
+  left_join(initial_values_AR_sensor, by = "Sample")
+
+# Adjust sensor aspect ratio so initial value = 1
+df <- df %>%
+  mutate(adjAR_sensor = AR - initial_AR_sensor + 1)
+
+### Sensor semi-major axis
+# Find initial sensor semi-major axis for each sample
+initial_values_axis <- df %>%
+  group_by(Sample) %>%
+  summarise(initial_SemiMajorAxis = first(SemiMajorAxis), .groups = "drop")
+
+# Join initial value to sensor data
+df <- df %>%
+  left_join(initial_values_axis, by = "Sample")
+
+# Calculate increase in sensor semi-major axis
+df <- df %>%
+  mutate(increaseAxis = SemiMajorAxis - initial_SemiMajorAxis)
+
+### Force
+# Calculate the Force using conditions based on Sample values
+df <- df %>%
+  mutate(
+    Force = 2 * increaseAxis * case_when(
+      Sample %in% c("1", "3", "6") ~ 0.28 * pixel_size,
+      Sample %in% c("2", "4") ~ 0.31 * pixel_size,
+      TRUE ~ NA_real_
+    )
+  )
+
+### Stress
+df$Stress <- df$Force * 1000 / 120
+
+### Strain
+df$Strain <- 100 * (df$ActuatorOpening - 2 * df$increaseAxis * pixel_size) / 20
+
+### Store diameter increases in pixels
+df$PixelIncreaseSensor <- 2 * df$increaseAxis
+
+df$PixelIncreaseActuator <- 2 * df$increaseAxisActuator
+
+### Plot 1: Sensor Adjusted Aspect Ratio vs Time
+p_AR_sensor <- ggplot(df_in %>% filter(Component == "Sensor")) +
+  geom_point(
+    aes(
+      x = Time,
+      y = adjAR,
+      color = Sample
+    ),
+    size = 1.6
+  ) +
+  labs(
+    x = "Time (s)",
+    y = "Adj Sensor AR",
+    color = "Sample"
+  ) +
+  theme_minimal(base_size = 18)
+
+print(p_AR_sensor)
+
+### Plot 2: Actuator Adjusted Aspect Ratio vs Time
+p_AR_actuator <- ggplot(df_in %>% filter(Component == "Actuator")) +
+  geom_point(
+    aes(
+      x = Time,
+      y = adjAR,
+      color = Sample
+    ),
+    size = 1.6
+  ) +
+  labs(
+    x = "Time (s)",
+    y = "Adj Actuator AR",
+    color = "Sample"
+  ) +
+  theme_minimal(base_size = 18)
+
+print(p_AR_actuator)
+
+### Stress vs Time
+p_stress <- ggplot(df) +
+  geom_point(
+    aes(
+      x = Time,
+      y = Stress,
+      color = Sample
+    ),
+    size = 1.6
+  ) +
+  labs(
+    x = "Time (s)",
+    y = "Stress (kPa)",
+    color = "Sample"
+  ) +
+  theme_minimal(base_size = 18)
+
+print(p_stress)
+
+### Strain vs Time
+p_strain <- ggplot(df) +
+  geom_point(
+    aes(
+      x = Time,
+      y = Strain,
+      color = Sample
+    ),
+    size = 1.6
+  ) +
+  labs(
+    x = "Time (s)",
+    y = "Strain (%)",
+    color = "Sample"
+  ) +
+  theme_minimal(base_size = 18)
+
+print(p_strain)
